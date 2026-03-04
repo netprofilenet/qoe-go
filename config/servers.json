@@ -1,0 +1,51 @@
+{
+  "version": "1.0",
+  "servers": [
+    {
+      "id": "local",
+      "name": "Local Server (port 3000)",
+      "country": "US",
+      "city": "localhost",
+      "latitude": 37.7749,
+      "longitude": -122.4194,
+      "http_url": "http://localhost:3000",
+      "webrtc_signaling_url": "ws://localhost:3000/signaling",
+      "stun_servers": [
+        "stun:stun.l.google.com:19302"
+      ],
+      "turn_servers": [],
+      "enabled": true
+    },
+    {
+      "id": "local-8080",
+      "name": "Local Server (port 8080)",
+      "country": "US",
+      "city": "localhost",
+      "latitude": 37.7749,
+      "longitude": -122.4194,
+      "http_url": "http://localhost:8080",
+      "webrtc_signaling_url": "ws://localhost:8080/signaling",
+      "stun_servers": [
+        "stun:stun.l.google.com:19302"
+      ],
+      "turn_servers": [],
+      "enabled": true
+    },
+    {
+      "id": "example-us-west",
+      "name": "San Francisco, CA",
+      "country": "US",
+      "city": "San Francisco",
+      "latitude": 37.7749,
+      "longitude": -122.4194,
+      "http_url": "https://speed-sfo.example.com",
+      "webrtc_signaling_url": "wss://speed-sfo.example.com/signaling",
+      "stun_servers": [
+        "stun:stun.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478"
+      ],
+      "turn_servers": [],
+      "enabled": false
+    }
+  ]
+}
