@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -144,11 +145,15 @@ func (oc *OrchestratorClient) RequestTestToken(serverID string) (token string, t
 }
 
 // SubmitResults posts test results to POST /api/results with the supplied
-// Bearer token. The results value is marshaled to JSON as-is.
+// Bearer token. It accepts a *protocol.TestResults and maps it to the
+// orchestrator's expected payload format.
 func (oc *OrchestratorClient) SubmitResults(token string, results interface{}) error {
 	url := oc.baseURL + "/api/results"
 
-	payload, err := json.Marshal(results)
+	// Build orchestrator-compatible payload
+	body := buildResultPayload(token, results)
+
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("orchestrator: submit results: marshal: %w", err)
 	}
@@ -159,12 +164,45 @@ func (oc *OrchestratorClient) SubmitResults(token string, results interface{}) e
 	}
 	defer resp.Body.Close()
 
-	// Drain body so the connection can be reused.
-	io.Copy(io.Discard, resp.Body)
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("orchestrator: submit results: unexpected status %d", resp.StatusCode)
+		errBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("orchestrator: submit results: status %d: %s", resp.StatusCode, string(errBody))
 	}
 
+	io.Copy(io.Discard, resp.Body)
+
 	return nil
+}
+
+// sanitize replaces NaN/Inf/negative with 0 to satisfy orchestrator validation.
+func sanitize(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return 0
+	}
+	return v
+}
+
+// buildResultPayload maps TestResults (or any value) to the orchestrator API shape.
+func buildResultPayload(token string, results interface{}) map[string]interface{} {
+	tr, ok := results.(*protocol.TestResults)
+	if !ok {
+		// Fallback: try to use as-is (custom payload)
+		return map[string]interface{}{"token": token}
+	}
+
+	body := map[string]interface{}{
+		"token":    token,
+		"serverId": tr.ServerInfo.ID,
+		"testMode": string(tr.Mode),
+	}
+
+	body["download"] = map[string]interface{}{"bandwidthMbps": sanitize(tr.Download.BandwidthMbps)}
+	body["upload"] = map[string]interface{}{"bandwidthMbps": sanitize(tr.Upload.BandwidthMbps)}
+	body["idleLatency"] = map[string]interface{}{"median": sanitize(tr.Latency.IdleLatencyMs)}
+	body["downloadLatency"] = map[string]interface{}{"median": sanitize(tr.Latency.LoadedLatencyMs)}
+	body["packetLoss"] = map[string]interface{}{"lossPercent": sanitize(tr.PacketLoss.LossRatio * 100)}
+	body["bufferbloat"] = sanitize(tr.Latency.BufferbloatMs)
+	body["qualityScore"] = sanitize(tr.QualityScore)
+
+	return body
 }

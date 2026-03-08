@@ -27,6 +27,10 @@ func NewServerDiscovery(registryURL string) *ServerDiscovery {
 
 // LoadRegistry loads the server registry
 func (sd *ServerDiscovery) LoadRegistry() error {
+	if sd.registry != nil {
+		return nil
+	}
+
 	var data []byte
 	var err error
 
