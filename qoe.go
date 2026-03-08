@@ -13,9 +13,12 @@ import (
 
 // Client is the main entry point for running network quality tests.
 type Client struct {
-	server      *protocol.ServerInfo
-	progressFns []func(ProgressEvent)
-	sampleFns   []func(SampleEvent)
+	server       *protocol.ServerInfo
+	orchestrator *client.OrchestratorClient // nil in standalone mode
+	authToken    string                     // empty in standalone mode
+	testID       string                     // empty in standalone mode
+	progressFns  []func(ProgressEvent)
+	sampleFns    []func(SampleEvent)
 }
 
 // Option configures a Client.
@@ -28,6 +31,14 @@ func NewClient(opts ...Option) *Client {
 		o(c)
 	}
 	return c
+}
+
+// WithOrchestrator returns an Option that puts the client into orchestrated
+// mode, pointing it at the given orchestrator base URL.
+func WithOrchestrator(url string) Option {
+	return func(c *Client) {
+		c.orchestrator = client.NewOrchestratorClient(url)
+	}
 }
 
 // SetServer sets the measurement server to use.
@@ -61,6 +72,63 @@ func (c *Client) DiscoverBestServer(registryURL string) (ServerInfo, error) {
 	}, nil
 }
 
+// DiscoverBestServerFromOrchestrator discovers the best server using the
+// orchestrator's server list. Only works in orchestrated mode.
+func (c *Client) DiscoverBestServerFromOrchestrator() (ServerInfo, error) {
+	if c.orchestrator == nil {
+		return ServerInfo{}, fmt.Errorf("not in orchestrated mode: use WithOrchestrator option")
+	}
+	d, err := client.NewServerDiscoveryFromOrchestrator(c.orchestrator)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	s, err := d.DiscoverBest()
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	c.server = s
+	return ServerInfo{
+		ID:                 s.ID,
+		Name:               s.Name,
+		Country:            s.Country,
+		HTTPURL:            s.HTTPURL,
+		WebRTCSignalingURL: s.WebRTCSignalingURL,
+		STUNServers:        s.STUNServers,
+	}, nil
+}
+
+// AcquireTestToken gets a test token from the orchestrator for the current
+// server. Sets c.authToken and c.testID. Only works in orchestrated mode.
+func (c *Client) AcquireTestToken() error {
+	if c.orchestrator == nil {
+		return fmt.Errorf("not in orchestrated mode: use WithOrchestrator option")
+	}
+	if c.server == nil {
+		return fmt.Errorf("no server configured")
+	}
+	token, testID, err := c.orchestrator.RequestTestToken(c.server.ID)
+	if err != nil {
+		return err
+	}
+	c.authToken = token
+	c.testID = testID
+	return nil
+}
+
+// SubmitResults sends test results to the orchestrator.
+// Only works in orchestrated mode.
+func (c *Client) SubmitResults(results interface{}) error {
+	if c.orchestrator == nil {
+		return fmt.Errorf("not in orchestrated mode: use WithOrchestrator option")
+	}
+	return c.orchestrator.SubmitResults(c.authToken, results)
+}
+
+// TestID returns the current test ID (empty in standalone mode).
+func (c *Client) TestID() string {
+	return c.testID
+}
+
 // RunQualityTest runs a Cloudflare-style quality test measuring download, upload,
 // latency (idle + loaded), and packet loss.
 func (c *Client) RunQualityTest(ctx context.Context) (*QualityResults, error) {
@@ -68,6 +136,8 @@ func (c *Client) RunQualityTest(ctx context.Context) (*QualityResults, error) {
 		return nil, fmt.Errorf("no server configured: call SetServer or DiscoverBestServer first")
 	}
 	cfg := protocol.ConfigForMode(protocol.ModeQuality, nil)
+	cfg.AuthToken = c.authToken // empty in standalone mode = no-op
+	cfg.TestID = c.testID       // empty in standalone mode = no-op
 	engine := client.NewMeasurementEngine(c.server, &cfg)
 	r, err := engine.RunTests(nil)
 	if err != nil {
@@ -109,6 +179,8 @@ func (c *Client) RunSpeedTest(ctx context.Context) (*SpeedResults, error) {
 		return nil, fmt.Errorf("no server configured: call SetServer or DiscoverBestServer first")
 	}
 	cfg := protocol.ConfigForMode(protocol.ModeSpeed, nil)
+	cfg.AuthToken = c.authToken // empty in standalone mode = no-op
+	cfg.TestID = c.testID       // empty in standalone mode = no-op
 	engine := client.NewMeasurementEngine(c.server, &cfg)
 	r, err := engine.RunTests(nil)
 	if err != nil {
@@ -148,6 +220,8 @@ func (c *Client) RunApplicationTest(ctx context.Context, apps ...AppTest) (*Appl
 	}
 
 	cfg := protocol.ConfigForMode(protocol.ModeApplication, protoApps)
+	cfg.AuthToken = c.authToken // empty in standalone mode = no-op
+	cfg.TestID = c.testID       // empty in standalone mode = no-op
 	engine := client.NewMeasurementEngine(c.server, &cfg)
 	r, err := engine.RunTests(nil)
 	if err != nil {
