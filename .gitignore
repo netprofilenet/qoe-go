@@ -2,3 +2,7 @@ bin/
 dist/
 .DS_Store
 *.log
+
+# Claude
+CLAUDE.md
+.claude/

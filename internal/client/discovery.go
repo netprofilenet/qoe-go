@@ -131,6 +131,20 @@ func (sd *ServerDiscovery) ListServers() []protocol.ServerInfo {
 	return sd.registry.Servers
 }
 
+// NewServerDiscoveryFromOrchestrator creates a ServerDiscovery pre-loaded with
+// the server list fetched from the orchestrator API. The returned value can be
+// used with DiscoverBest(), GetServer(), and ListServers() without calling
+// LoadRegistry().
+func NewServerDiscoveryFromOrchestrator(oc *OrchestratorClient) (*ServerDiscovery, error) {
+	servers, err := oc.FetchServers()
+	if err != nil {
+		return nil, err
+	}
+	return &ServerDiscovery{
+		registry: &protocol.ServerRegistry{Servers: servers},
+	}, nil
+}
+
 func (sd *ServerDiscovery) measureServerLatency(server *protocol.ServerInfo) (float64, error) {
 	url := fmt.Sprintf("%s/__latency", server.HTTPURL)
 
