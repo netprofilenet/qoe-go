@@ -2,6 +2,7 @@ package client
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
@@ -11,22 +12,32 @@ import (
 // WebRTCClient manages WebRTC connection
 type WebRTCClient struct {
 	serverInfo     *protocol.ServerInfo
+	authToken      string
 	peerConnection *webrtc.PeerConnection
 	dataChannel    *webrtc.DataChannel
 	wsConn         *websocket.Conn
 }
 
 // NewWebRTCClient creates a new WebRTC client
-func NewWebRTCClient(server *protocol.ServerInfo) (*WebRTCClient, error) {
+func NewWebRTCClient(server *protocol.ServerInfo, authToken string) (*WebRTCClient, error) {
 	return &WebRTCClient{
 		serverInfo: server,
+		authToken:  authToken,
 	}, nil
 }
 
 // Connect establishes WebRTC connection
 func (wc *WebRTCClient) Connect() (*webrtc.DataChannel, error) {
 	// Connect to signaling server
-	wsConn, _, err := websocket.DefaultDialer.Dial(wc.serverInfo.WebRTCSignalingURL, nil)
+	signalingURL := wc.serverInfo.WebRTCSignalingURL
+	if wc.authToken != "" {
+		sep := "?"
+		if strings.Contains(signalingURL, "?") {
+			sep = "&"
+		}
+		signalingURL += sep + "token=" + wc.authToken
+	}
+	wsConn, _, err := websocket.DefaultDialer.Dial(signalingURL, nil)
 	if err != nil {
 		return nil, err
 	}

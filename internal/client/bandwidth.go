@@ -102,7 +102,7 @@ func (bt *BandwidthTester) measureDownloadSize(size uint64) (protocol.BandwidthS
 	url := fmt.Sprintf("%s/__down?bytes=%d", bt.serverInfo.HTTPURL, size)
 
 	start := time.Now()
-	resp, err := bt.client.Get(url)
+	resp, err := doGet(bt.client, url, bt.config.AuthToken)
 	if err != nil {
 		return protocol.BandwidthSample{}, err
 	}
@@ -214,7 +214,7 @@ func (bt *BandwidthTester) measureUploadSize(size uint64) (protocol.BandwidthSam
 	url := fmt.Sprintf("%s/__up", bt.serverInfo.HTTPURL)
 
 	start := time.Now()
-	resp, err := bt.client.Post(url, "application/octet-stream", bytes.NewReader(data))
+	resp, err := doPost(bt.client, url, bytes.NewReader(data), "application/octet-stream", bt.config.AuthToken)
 	if err != nil {
 		return protocol.BandwidthSample{}, err
 	}

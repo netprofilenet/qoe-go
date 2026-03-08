@@ -48,7 +48,7 @@ func (at *ApplicationTester) MeasureStreaming() (*protocol.StreamingResult, erro
 	// Startup latency measurement
 	startupStart := time.Now()
 	url := fmt.Sprintf("%s/__down?bytes=%d", at.serverInfo.HTTPURL, 100000) // 100KB for startup
-	resp, err := at.client.Get(url)
+	resp, err := doGet(at.client, url, at.config.AuthToken)
 	if err != nil {
 		return nil, fmt.Errorf("startup test failed: %w", err)
 	}
@@ -66,7 +66,7 @@ func (at *ApplicationTester) MeasureStreaming() (*protocol.StreamingResult, erro
 
 		chunkStart := time.Now()
 		url := fmt.Sprintf("%s/__down?bytes=%d", at.serverInfo.HTTPURL, chunkSize)
-		resp, err := at.client.Get(url)
+		resp, err := doGet(at.client, url, at.config.AuthToken)
 		if err != nil {
 			rebufferEvents++
 			stableDuration = 0
@@ -153,7 +153,7 @@ func (at *ApplicationTester) MeasureGaming() (*protocol.GamingResult, error) {
 			case <-ticker.C:
 				// Download 1MB chunk
 				url := fmt.Sprintf("%s/__down?bytes=%d", at.serverInfo.HTTPURL, 1_000_000)
-				resp, err := at.client.Get(url)
+				resp, err := doGet(at.client, url, at.config.AuthToken)
 				if err == nil {
 					io.Copy(io.Discard, resp.Body)
 					resp.Body.Close()
@@ -169,7 +169,7 @@ func (at *ApplicationTester) MeasureGaming() (*protocol.GamingResult, error) {
 
 	for i := 0; i < count; i++ {
 		start := time.Now()
-		resp, err := at.client.Get(url)
+		resp, err := doGet(at.client, url, at.config.AuthToken)
 		if err != nil {
 			time.Sleep(interval)
 			continue
@@ -293,7 +293,7 @@ func (at *ApplicationTester) MeasureConference() (*protocol.ConferenceResult, er
 			case <-ticker.C:
 				start := time.Now()
 				url := fmt.Sprintf("%s/__up", at.serverInfo.HTTPURL)
-				resp, err := at.client.Post(url, "application/octet-stream", bytes.NewReader(data))
+				resp, err := doPost(at.client, url, bytes.NewReader(data), "application/octet-stream", at.config.AuthToken)
 				if err != nil {
 					continue
 				}
@@ -325,7 +325,7 @@ func (at *ApplicationTester) MeasureConference() (*protocol.ConferenceResult, er
 			case <-ticker.C:
 				start := time.Now()
 				url := fmt.Sprintf("%s/__down?bytes=%d", at.serverInfo.HTTPURL, chunkSize)
-				resp, err := at.client.Get(url)
+				resp, err := doGet(at.client, url, at.config.AuthToken)
 				if err != nil {
 					continue
 				}
@@ -362,7 +362,7 @@ func (at *ApplicationTester) MeasureConference() (*protocol.ConferenceResult, er
 				return
 			case <-ticker.C:
 				start := time.Now()
-				resp, err := at.client.Get(url)
+				resp, err := doGet(at.client, url, at.config.AuthToken)
 				if err != nil {
 					continue
 				}

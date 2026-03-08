@@ -25,7 +25,7 @@ func NewPacketLossTester(server *protocol.ServerInfo, config *protocol.TestConfi
 // Measure performs packet loss measurement
 func (plt *PacketLossTester) Measure() (*protocol.PacketLossResult, error) {
 	// Create WebRTC client
-	client, err := NewWebRTCClient(plt.serverInfo)
+	client, err := NewWebRTCClient(plt.serverInfo, plt.config.AuthToken)
 	if err != nil {
 		return nil, err
 	}

@@ -234,7 +234,7 @@ func (st *SpeedTester) measureDownloadWithConnections(size uint64, connections i
 		go func() {
 			defer wg.Done()
 
-			resp, err := st.client.Get(url)
+			resp, err := doGet(st.client, url, st.config.AuthToken)
 			if err != nil {
 				mu.Lock()
 				errors++
@@ -300,7 +300,7 @@ func (st *SpeedTester) measureUploadWithConnections(size uint64, connections int
 			data := make([]byte, size)
 			rand.Read(data)
 
-			resp, err := st.client.Post(url, "application/octet-stream", bytes.NewReader(data))
+			resp, err := doPost(st.client, url, bytes.NewReader(data), "application/octet-stream", st.config.AuthToken)
 			if err != nil {
 				mu.Lock()
 				errors++

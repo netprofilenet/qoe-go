@@ -37,6 +37,10 @@ type TestConfig struct {
 	// Statistical percentiles
 	LatencyPercentile   float64 `json:"latency_percentile"`
 	BandwidthPercentile float64 `json:"bandwidth_percentile"`
+
+	// Auth / orchestration
+	AuthToken string `json:"auth_token,omitempty"` // Bearer token for authenticated requests
+	TestID    string `json:"test_id,omitempty"`    // Unique test run identifier
 }
 
 // DefaultConfig returns default test configuration (quality mode)

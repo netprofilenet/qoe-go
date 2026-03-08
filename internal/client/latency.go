@@ -39,7 +39,7 @@ func (lt *LatencyTester) MeasureIdle() ([]protocol.LatencySample, error) {
 	for i := 0; i < lt.config.IdleLatencyCount; i++ {
 		start := time.Now()
 
-		resp, err := lt.client.Get(url)
+		resp, err := doGet(lt.client, url, lt.config.AuthToken)
 		if err != nil {
 			continue
 		}
@@ -74,7 +74,7 @@ func (lt *LatencyTester) MeasureLoaded(ctx context.Context) ([]protocol.LatencyS
 		case <-ticker.C:
 			start := time.Now()
 
-			resp, err := lt.client.Get(url)
+			resp, err := doGet(lt.client, url, lt.config.AuthToken)
 			if err != nil {
 				continue
 			}
