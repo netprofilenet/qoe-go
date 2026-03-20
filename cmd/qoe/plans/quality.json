@@ -1,0 +1,117 @@
+{
+  "version": 2,
+  "name": "Quality Test",
+  "tags": { "mode": "quality" },
+  "steps": [
+    {
+      "type": "repeat",
+      "count": 20,
+      "interval": "100ms",
+      "tags": { "phase": "idle-latency" },
+      "step": { "type": "latency" }
+    },
+    {
+      "type": "group",
+      "mode": "sequential",
+      "tags": { "direction": "download" },
+      "steps": [
+        { "type": "download", "transport": "ws", "bytes": 100000, "tags": { "phase": "warmup", "size": "100kB" } },
+        { "type": "download", "transport": "ws", "bytes": 1000000, "tags": { "phase": "measure", "size": "1MB" } },
+        {
+          "type": "group",
+          "mode": "parallel",
+          "tags": { "phase": "loaded" },
+          "steps": [
+            {
+              "type": "repeat",
+              "count": 6,
+              "step": { "type": "download", "transport": "ws", "bytes": 10000000, "tags": { "size": "10MB" } }
+            },
+            {
+              "type": "repeat",
+              "count": 10,
+              "interval": "200ms",
+              "step": { "type": "latency", "tags": { "measurement": "loaded-download" } }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "mode": "parallel",
+          "tags": { "phase": "loaded" },
+          "steps": [
+            {
+              "type": "repeat",
+              "count": 4,
+              "step": { "type": "download", "transport": "ws", "bytes": 25000000, "tags": { "size": "25MB" } }
+            },
+            {
+              "type": "repeat",
+              "count": 10,
+              "interval": "200ms",
+              "step": { "type": "latency", "tags": { "measurement": "loaded-download" } }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "mode": "sequential",
+      "tags": { "direction": "upload" },
+      "steps": [
+        { "type": "upload", "transport": "ws", "bytes": 100000, "tags": { "phase": "warmup", "size": "100kB" } },
+        { "type": "upload", "transport": "ws", "bytes": 1000000, "tags": { "phase": "measure", "size": "1MB" } },
+        {
+          "type": "group",
+          "mode": "parallel",
+          "tags": { "phase": "loaded" },
+          "steps": [
+            {
+              "type": "repeat",
+              "count": 6,
+              "step": { "type": "upload", "transport": "ws", "bytes": 10000000, "tags": { "size": "10MB" } }
+            },
+            {
+              "type": "repeat",
+              "count": 10,
+              "interval": "200ms",
+              "step": { "type": "latency", "tags": { "measurement": "loaded-upload" } }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "mode": "parallel",
+          "tags": { "phase": "loaded" },
+          "steps": [
+            {
+              "type": "repeat",
+              "count": 4,
+              "step": { "type": "upload", "transport": "ws", "bytes": 25000000, "tags": { "size": "25MB" } }
+            },
+            {
+              "type": "repeat",
+              "count": 10,
+              "interval": "200ms",
+              "step": { "type": "latency", "tags": { "measurement": "loaded-upload" } }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "connect",
+      "id": "webrtc",
+      "tags": { "phase": "packet-loss" }
+    },
+    {
+      "type": "packetStream",
+      "connectionRef": "webrtc",
+      "count": 1000,
+      "interval": "10ms",
+      "packetSize": 48,
+      "tags": { "phase": "packet-loss" }
+    }
+  ]
+}

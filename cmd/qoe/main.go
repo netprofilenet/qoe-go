@@ -1,22 +1,32 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/netprofile/qoe-go/internal/client"
 	"github.com/netprofile/qoe-go/internal/protocol"
+	"github.com/netprofile/qoe-go/testplan"
 	"github.com/spf13/cobra"
 )
+
+const defaultOrchestratorURL = "https://orch.netprofile.net"
+
+// modeToEmbeddedPlan maps --mode values to embedded plan filenames.
+var modeToEmbeddedPlan = map[string]string{
+	"quality":     "plans/quality.json",
+	"speed":       "plans/speed.json",
+	"application": "plans/video-call.json",
+}
 
 func main() {
 	var serverID string
 	var registryURL string
 	var outputFormat string
-	var skipTests []string
 	var mode string
-	var apps string
 	var orchestratorURL string
+	var planFile string
 
 	rootCmd := &cobra.Command{
 		Use:   "qoe",
@@ -27,18 +37,16 @@ func main() {
 		Use:   "test",
 		Short: "Run network quality test",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTest(serverID, registryURL, outputFormat, skipTests, mode, apps, orchestratorURL)
+			return runPlanTest(planFile, mode, serverID, registryURL, outputFormat, orchestratorURL)
 		},
 	}
 
-	testCmd.Flags().StringVar(&mode, "mode", "", "Test mode: quality, speed, application (REQUIRED)")
-	testCmd.Flags().StringVar(&apps, "apps", "", "Application tests (for --mode=application): streaming, gaming, conference (comma-separated)")
+	testCmd.Flags().StringVar(&planFile, "plan", "", "Test plan JSON file (overrides --mode)")
+	testCmd.Flags().StringVar(&mode, "mode", "", "Test mode: quality, speed, application")
 	testCmd.Flags().StringVar(&serverID, "server", "", "Server ID to test against")
 	testCmd.Flags().StringVar(&registryURL, "registry", "config/servers.json", "Server registry URL or file")
-	testCmd.Flags().StringVar(&outputFormat, "format", "text", "Output format (text, json, csv)")
-	testCmd.Flags().StringSliceVar(&skipTests, "skip", []string{}, "Tests to skip (download,upload,latency,packet-loss)")
-	testCmd.Flags().StringVar(&orchestratorURL, "orchestrator", "", "Orchestrator URL for managed mode")
-	testCmd.MarkFlagRequired("mode")
+	testCmd.Flags().StringVar(&outputFormat, "format", "text", "Output format (text, json)")
+	testCmd.Flags().StringVar(&orchestratorURL, "orchestrator", defaultOrchestratorURL, "Orchestrator URL for managed mode")
 
 	serversCmd := &cobra.Command{
 		Use:   "servers",
@@ -49,111 +57,113 @@ func main() {
 	}
 
 	serversCmd.Flags().StringVar(&registryURL, "registry", "config/servers.json", "Server registry URL or file")
-	serversCmd.Flags().StringVar(&orchestratorURL, "orchestrator", "", "Orchestrator URL")
+	serversCmd.Flags().StringVar(&orchestratorURL, "orchestrator", defaultOrchestratorURL, "Orchestrator URL")
 
 	rootCmd.AddCommand(testCmd, serversCmd)
 	rootCmd.Execute()
 }
 
-func runTest(serverID, registryURL, format string, skipTests []string, mode string, apps string, orchestratorURL string) error {
-	// Validate mode
-	testMode := protocol.TestMode(mode)
-	if err := testMode.Validate(); err != nil {
+func runPlanTest(planFile, mode, serverID, registryURL, format, orchestratorURL string) error {
+	var plan *testplan.TestPlan
+	var err error
+
+	if planFile != "" {
+		// Custom plan from file
+		plan, err = testplan.LoadFile(planFile)
+		if err != nil {
+			return fmt.Errorf("failed to load plan: %w", err)
+		}
+	} else if mode != "" {
+		// Embedded plan from --mode
+		plan, err = loadEmbeddedPlan(mode)
+		if err != nil {
+			return err
+		}
+	} else {
+		return fmt.Errorf("--mode or --plan is required")
+	}
+
+	server, authToken, err := discoverServer(serverID, registryURL, orchestratorURL)
+	if err != nil {
 		return err
 	}
 
-	// Parse and validate application tests if in application mode
-	var appTests []protocol.AppTest
-	if testMode == protocol.ModeApplication {
-		if apps == "" {
-			return fmt.Errorf("--apps is required for application mode (streaming, gaming, conference)")
-		}
+	runner := testplan.NewRunner()
+	result := runner.Run(context.Background(), plan, testplan.RunnerOptions{
+		Server:    server,
+		AuthToken: authToken,
+	})
 
-		// Parse comma-separated app tests
-		appStrings := strings.Split(apps, ",")
-		for _, appStr := range appStrings {
-			appTest := protocol.AppTest(strings.TrimSpace(appStr))
-			if err := appTest.Validate(); err != nil {
-				return err
-			}
-			appTests = append(appTests, appTest)
-		}
+	if !result.Success && result.Error != nil {
+		return fmt.Errorf("plan execution failed: %w", result.Error)
 	}
 
-	var server *protocol.ServerInfo
-	var err error
-	var oc *client.OrchestratorClient
-	var authToken string
-	var testID string
-
-	if orchestratorURL != "" {
-		// Orchestrated mode: use orchestrator for server discovery and auth
-		oc = client.NewOrchestratorClient(orchestratorURL)
-		discovery, err := client.NewServerDiscoveryFromOrchestrator(oc)
-		if err != nil {
-			return fmt.Errorf("orchestrator server discovery failed: %w", err)
-		}
-
-		if serverID != "" {
-			server, err = discovery.GetServer(serverID)
-		} else {
-			server, err = discovery.DiscoverBest()
-		}
-		if err != nil {
-			return fmt.Errorf("server discovery failed: %w", err)
-		}
-
-		// Get test token from orchestrator
-		authToken, testID, err = oc.RequestTestToken(server.ID)
-		if err != nil {
-			return fmt.Errorf("failed to get test token: %w", err)
-		}
-		fmt.Printf("Test ID: %s\n", testID)
-	} else {
-		// Standalone mode: use registry file
-		discovery := client.NewServerDiscovery(registryURL)
-
-		if serverID != "" {
-			server, err = discovery.GetServer(serverID)
-		} else {
-			server, err = discovery.DiscoverBest()
-		}
-		if err != nil {
-			return fmt.Errorf("server discovery failed: %w", err)
-		}
-	}
-
-	// Create mode-specific configuration
-	config := protocol.ConfigForMode(testMode, appTests)
-	config.AuthToken = authToken // empty in standalone mode = no-op
-	config.TestID = testID       // empty in standalone mode = no-op
-	engine := client.NewMeasurementEngine(server, &config)
-
-	// Run tests
-	results, err := engine.RunTests(skipTests)
-	if err != nil {
-		return fmt.Errorf("test execution failed: %w", err)
-	}
-
-	// Display results
 	switch format {
 	case "json":
-		client.DisplayJSON(results)
-	case "csv":
-		client.DisplayCSV(results)
+		data, _ := json.MarshalIndent(result, "", "  ")
+		fmt.Println(string(data))
 	default:
-		client.DisplayText(results)
-	}
-
-	// Submit results to orchestrator if in orchestrated mode
-	if oc != nil {
-		if err := oc.SubmitResults(authToken, results); err != nil {
-			return fmt.Errorf("failed to submit results: %w", err)
-		}
-		fmt.Printf("Results submitted (test ID: %s)\n", testID)
+		displayPlanResult(plan, result, server)
 	}
 
 	return nil
+}
+
+// loadEmbeddedPlan loads a plan from the embedded filesystem by mode name.
+func loadEmbeddedPlan(mode string) (*testplan.TestPlan, error) {
+	filename, ok := modeToEmbeddedPlan[mode]
+	if !ok {
+		return nil, fmt.Errorf("unknown mode %q (valid: quality, speed, application)", mode)
+	}
+
+	data, err := plansFS.ReadFile(filename)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read embedded plan %q: %w", filename, err)
+	}
+
+	plan, err := testplan.ParsePlan(data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse embedded plan %q: %w", filename, err)
+	}
+
+	return plan, nil
+}
+
+func discoverServer(serverID, registryURL, orchestratorURL string) (*protocol.ServerInfo, string, error) {
+	var server *protocol.ServerInfo
+	var err error
+	var authToken string
+
+	if orchestratorURL != "" {
+		oc := client.NewOrchestratorClient(orchestratorURL)
+		discovery, err := client.NewServerDiscoveryFromOrchestrator(oc)
+		if err != nil {
+			return nil, "", fmt.Errorf("orchestrator server discovery failed: %w", err)
+		}
+		if serverID != "" {
+			server, err = discovery.GetServer(serverID)
+		} else {
+			server, err = discovery.DiscoverBest()
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("server discovery failed: %w", err)
+		}
+		authToken, _, err = oc.RequestTestToken(server.ID)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to get test token: %w", err)
+		}
+	} else {
+		discovery := client.NewServerDiscovery(registryURL)
+		if serverID != "" {
+			server, err = discovery.GetServer(serverID)
+		} else {
+			server, err = discovery.DiscoverBest()
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("server discovery failed: %w", err)
+		}
+	}
+	return server, authToken, nil
 }
 
 func listServers(registryURL string, orchestratorURL string) error {

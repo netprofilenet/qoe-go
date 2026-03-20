@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "name": "Speed Test",
+  "tags": { "mode": "speed" },
+  "steps": [
+    {
+      "type": "download", "transport": "ws",
+      "bytes": 100000,
+      "tags": { "phase": "probe" }
+    },
+    {
+      "type": "repeat",
+      "count": 10,
+      "interval": "100ms",
+      "tags": { "phase": "idle-latency" },
+      "step": { "type": "latency" }
+    },
+    {
+      "type": "group",
+      "mode": "parallel",
+      "ramp": { "min": 8, "max": 16, "interval": "1s", "plateauThreshold": 0.02 },
+      "tags": { "phase": "download", "direction": "download" },
+      "steps": [
+        {
+          "type": "repeat",
+          "duration": "15s",
+          "step": { "type": "download", "transport": "ws", "bytes": 4000000 }
+        },
+        {
+          "type": "repeat",
+          "duration": "15s",
+          "interval": "100ms",
+          "step": { "type": "latency", "tags": { "measurement": "loaded-download" } }
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "mode": "parallel",
+      "ramp": { "min": 12, "max": 16, "interval": "1s", "plateauThreshold": 0.02 },
+      "tags": { "phase": "upload", "direction": "upload" },
+      "steps": [
+        {
+          "type": "repeat",
+          "duration": "15s",
+          "step": { "type": "upload", "transport": "ws", "bytes": 1000000 }
+        },
+        {
+          "type": "repeat",
+          "duration": "15s",
+          "interval": "100ms",
+          "step": { "type": "latency", "tags": { "measurement": "loaded-upload" } }
+        }
+      ]
+    },
+    {
+      "type": "connect",
+      "id": "webrtc",
+      "tags": { "phase": "packet-loss" }
+    },
+    {
+      "type": "packetStream",
+      "connectionRef": "webrtc",
+      "count": 500,
+      "interval": "10ms",
+      "packetSize": 48,
+      "tags": { "phase": "packet-loss" }
+    }
+  ]
+}

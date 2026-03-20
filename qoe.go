@@ -9,6 +9,7 @@ import (
 
 	"github.com/netprofile/qoe-go/internal/client"
 	"github.com/netprofile/qoe-go/internal/protocol"
+	"github.com/netprofile/qoe-go/testplan"
 )
 
 // Client is the main entry point for running network quality tests.
@@ -261,6 +262,28 @@ func (c *Client) RunApplicationTest(ctx context.Context, apps ...AppTest) (*Appl
 		}
 	}
 	return result, nil
+}
+
+// RunPlan executes a composable test plan.
+func (c *Client) RunPlan(ctx context.Context, plan *testplan.TestPlan) (*testplan.PlanResult, error) {
+	if c.server == nil {
+		return nil, fmt.Errorf("no server configured: call SetServer or DiscoverBestServer first")
+	}
+	runner := testplan.NewRunner()
+	result := runner.Run(ctx, plan, testplan.RunnerOptions{
+		Server:    c.server,
+		AuthToken: c.authToken,
+	})
+	return result, nil
+}
+
+// RunPlanFile loads a plan from a JSON file and executes it.
+func (c *Client) RunPlanFile(ctx context.Context, path string) (*testplan.PlanResult, error) {
+	plan, err := testplan.LoadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load plan: %w", err)
+	}
+	return c.RunPlan(ctx, plan)
 }
 
 // OnProgress registers a callback invoked on test progress events.

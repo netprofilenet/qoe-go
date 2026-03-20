@@ -1,0 +1,63 @@
+{
+  "version": 2,
+  "name": "Video Call Simulation",
+  "tags": { "mode": "video-call", "application": "conferencing" },
+  "steps": [
+    {
+      "type": "repeat",
+      "count": 10,
+      "interval": "100ms",
+      "tags": { "phase": "idle-latency" },
+      "step": { "type": "latency" }
+    },
+    {
+      "type": "connect",
+      "id": "webrtc",
+      "tags": { "phase": "setup" }
+    },
+    {
+      "type": "group",
+      "mode": "parallel",
+      "tags": { "phase": "video-call" },
+      "steps": [
+        {
+          "type": "repeat",
+          "duration": "20s",
+          "step": { "type": "download", "transport": "ws", "bytes": 500000, "tags": { "stream": "incoming-video" } }
+        },
+        {
+          "type": "repeat",
+          "duration": "20s",
+          "step": { "type": "upload", "transport": "ws", "bytes": 500000, "tags": { "stream": "outgoing-video" } }
+        },
+        {
+          "type": "repeat",
+          "duration": "20s",
+          "interval": "50ms",
+          "step": {
+            "type": "latency",
+            "method": "webrtc",
+            "connectionRef": "webrtc",
+            "tags": { "measurement": "loaded-latency" }
+          }
+        },
+        {
+          "type": "packetStream",
+          "connectionRef": "webrtc",
+          "duration": "20s",
+          "interval": "20ms",
+          "packetSize": 160,
+          "direction": "send",
+          "tags": { "stream": "audio-rtp" }
+        }
+      ]
+    },
+    {
+      "type": "repeat",
+      "count": 10,
+      "interval": "100ms",
+      "tags": { "phase": "post-latency" },
+      "step": { "type": "latency" }
+    }
+  ]
+}
