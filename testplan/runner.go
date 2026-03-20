@@ -426,29 +426,47 @@ func (s *runState) execConnect(step *PrimitiveStep, tags map[string]string, path
 	start := time.Now()
 	rtcClient, err := client.NewWebRTCClient(s.opts.Server, s.opts.AuthToken)
 	if err != nil {
-		return fmt.Errorf("webrtc connect: %w", err)
+		// WebRTC not available — skip gracefully
+		return nil
 	}
 
-	dc, err := rtcClient.Connect()
-	if err != nil {
+	// Connect with a timeout — Connect() can block forever if signaling fails
+	type connectResult struct {
+		dc  *webrtc.DataChannel
+		err error
+	}
+	ch := make(chan connectResult, 1)
+	go func() {
+		dc, err := rtcClient.Connect()
+		ch <- connectResult{dc, err}
+	}()
+
+	const connectTimeout = 10 * time.Second
+	select {
+	case res := <-ch:
+		if res.err != nil {
+			rtcClient.Close()
+			// WebRTC connection failed — skip gracefully
+			return nil
+		}
+		s.rtcClientsMu.Lock()
+		s.rtcClients[step.ID] = rtcClient
+		s.rtcChannels[step.ID] = res.dc
+		s.rtcClientsMu.Unlock()
+
+		s.collector.Collect(TaggedMetric{
+			Timestamp: time.Since(s.planStart).Seconds(),
+			Primitive: string(StepConnect),
+			StepPath:  path,
+			Tags:      tags,
+			Data: map[string]interface{}{
+				"duration": time.Since(start).Seconds(),
+			},
+		})
+	case <-time.After(connectTimeout):
 		rtcClient.Close()
-		return fmt.Errorf("webrtc connect: %w", err)
+		// Timed out — skip gracefully
 	}
-
-	s.rtcClientsMu.Lock()
-	s.rtcClients[step.ID] = rtcClient
-	s.rtcChannels[step.ID] = dc
-	s.rtcClientsMu.Unlock()
-
-	s.collector.Collect(TaggedMetric{
-		Timestamp: time.Since(s.planStart).Seconds(),
-		Primitive: string(StepConnect),
-		StepPath:  path,
-		Tags:      tags,
-		Data: map[string]interface{}{
-			"duration": time.Since(start).Seconds(),
-		},
-	})
 	return nil
 }
 

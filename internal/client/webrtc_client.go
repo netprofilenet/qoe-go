@@ -117,6 +117,22 @@ func (wc *WebRTCClient) Connect() (*webrtc.DataChannel, error) {
 		return nil, err
 	}
 
+	// Read ICE candidates from the server in the background.
+	// The server sends candidates via WebSocket after the answer.
+	go func() {
+		for {
+			var msg protocol.SignalingMessage
+			if err := wc.wsConn.ReadJSON(&msg); err != nil {
+				return
+			}
+			if msg.Type == "ice" && msg.Candidate != "" {
+				pc.AddICECandidate(webrtc.ICECandidateInit{
+					Candidate: msg.Candidate,
+				})
+			}
+		}
+	}()
+
 	// Wait for data channel to open
 	ready := make(chan struct{})
 	dc.OnOpen(func() {
